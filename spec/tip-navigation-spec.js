@@ -141,7 +141,7 @@ describe("Background tip navigation", () => {
 
   it("keeps rotation stopped when every tip is ignored and restarts when tips are restored", () => {
     lumine.config.set("background-tips.ignoredPackages", ["background-tips", "navigation-tips"]);
-    view.start();
+    view.updateVisibility();
     expect(view.element.parentNode).toBeNull();
     expect(view.interval).toBeNull();
     const rotate = spyOn(view, "showNextTip").and.callThrough();

@@ -59,6 +59,30 @@ describe("BackgroundTips", () => {
     });
 
     describe("when the pane is not empty", () => {
+      it("checks occupancy once without enumerating items or counting populated panes", async () => {
+        const view = await activatePackage();
+        advanceClock(view.startDelay);
+        view.stop();
+        const center = view.workspaceCenter;
+        const probe = spyOn(center, "hasPaneItems").and.callThrough();
+        const items = spyOn(center, "getPaneItems").and.callThrough();
+        const panes = spyOn(center, "getPanes").and.callThrough();
+        view.updateVisibility();
+        expect(probe).toHaveBeenCalledTimes(1);
+        expect(items).not.toHaveBeenCalled();
+        expect(view.element.parentNode).toBe(center.getActivePane().getElement());
+
+        await lumine.workspace.open();
+        probe.calls.reset();
+        items.calls.reset();
+        panes.calls.reset();
+        view.updateVisibility();
+        expect(probe).toHaveBeenCalledTimes(1);
+        expect(items).not.toHaveBeenCalled();
+        expect(panes).not.toHaveBeenCalled();
+        expect(view.element.parentNode).toBeNull();
+      });
+
       it("does not attach the view", async () => {
         await lumine.workspace.open();
 
