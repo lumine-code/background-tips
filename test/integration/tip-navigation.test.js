@@ -102,10 +102,7 @@ describe("Background tip navigation", () => {
         tick(view.fadeDuration);
         assert.equal(view.message.textContent, expected);
       }
-      assert.deepEqual(
-        navigate.mock.calls.map((call) => call.arguments),
-        [[-1], [1], [1], [-1]],
-      );
+      assert.deepEqual(globalThis.callArgs(navigate), [[-1], [1], [1], [-1]]);
     });
 
     it("skips ignored, empty and unbound tips in either direction", () => {
@@ -235,10 +232,7 @@ describe("Background tip navigation", () => {
       tick(view.startDelay + view.fadeDuration);
       const navigate = t.mock.method(view, "navigateTips");
       pressArrow("ArrowLeft");
-      assert.deepEqual(
-        navigate.mock.calls.map((call) => call.arguments),
-        [[-1]],
-      );
+      assert.deepEqual(globalThis.callArgs(navigate), [[-1]]);
       assert.equal(oldNavigate.mock.callCount(), 0);
     });
   });

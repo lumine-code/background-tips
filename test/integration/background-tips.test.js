@@ -241,7 +241,7 @@ describe("BackgroundTips", () => {
       assert.ok(Math.abs(transform.m42 - expectedOffset) < 0.05);
     });
 
-    it("changes text in the message", async () => {
+    it("changes text in the message", () => {
       const oldText = backgroundTipsView.message.textContent;
       tick(backgroundTipsView.displayDuration);
       tick(backgroundTipsView.fadeDuration);
@@ -417,12 +417,9 @@ describe("BackgroundTips", () => {
       provide("broken-tips", [""]);
 
       assert.deepEqual(tipsFrom(backgroundTipsView, "broken-tips"), []);
-      assert.ok(
-        console.warn.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [
-            "background-tips: ignored an invalid provider contribution",
-          ]),
-        ),
+      globalThis.assertCalledWith(
+        console.warn,
+        "background-tips: ignored an invalid provider contribution",
       );
     });
   });
@@ -471,11 +468,7 @@ describe("BackgroundTips", () => {
       lumine.config.set("background-tips.ignoredPackages", []);
       backgroundTipsView.index = hiddenIndex - 1;
       backgroundTipsView.showNextTip();
-      assert.ok(
-        backgroundTipsView.renderTip.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [hiddenTip]),
-        ),
-      );
+      globalThis.assertCalledWith(backgroundTipsView.renderTip, hiddenTip);
     });
   });
 
