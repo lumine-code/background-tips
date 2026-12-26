@@ -1,6 +1,15 @@
+const { isDeepStrictEqual } = require("node:util");
+const { describe, beforeEach, it, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
 const { humanizeKeystroke } = require("@lumine-code/underscore-plus");
 
 describe("BackgroundTips", () => {
+  let tick;
+  function useTipClock(t) {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    tick = (ms) => t.mock.timers.tick(ms);
+  }
+
   let workspaceElement;
 
   const activatePackage = async () => {
@@ -10,22 +19,22 @@ describe("BackgroundTips", () => {
 
   beforeEach(() => {
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
   });
 
   describe("when the package is activated when there is only one pane", () => {
     beforeEach(() => {
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(1);
+      assert.equal(lumine.workspace.getCenter().getPanes().length, 1);
     });
 
     describe("when the pane is empty", () => {
       it("attaches the view after a delay", async () => {
-        expect(lumine.workspace.getActivePane().getItems().length).toBe(0);
+        assert.equal(lumine.workspace.getActivePane().getItems().length, 0);
 
         const backgroundTipsView = await activatePackage();
-        expect(backgroundTipsView.element.parentNode).toBeFalsy();
-        advanceClock(backgroundTipsView.startDelay + 1);
-        expect(backgroundTipsView.element.parentNode).toBeTruthy();
+        assert.ok(!backgroundTipsView.element.parentNode);
+        await conditionPromise(() => backgroundTipsView.started, "startup delay completes");
+        assert.ok(backgroundTipsView.element.parentNode);
       });
 
       it("waits for startup state restoration before choosing its pane", async () => {
@@ -35,82 +44,83 @@ describe("BackgroundTips", () => {
 
         center.deserialize(center.serialize(), lumine.deserializers);
 
-        expect(center.getActivePane()).not.toBe(initialPane);
-        expect(backgroundTipsView.element.parentNode).toBeFalsy();
+        assert.notEqual(center.getActivePane(), initialPane);
+        assert.ok(!backgroundTipsView.element.parentNode);
 
-        advanceClock(backgroundTipsView.startDelay + 1);
-        expect(backgroundTipsView.element.parentNode).toBe(center.getActivePane().getElement());
-        expect(backgroundTipsView.element.isConnected).toBe(true);
+        await conditionPromise(() => backgroundTipsView.started, "startup delay completes");
+        assert.equal(backgroundTipsView.element.parentNode, center.getActivePane().getElement());
+        assert.equal(backgroundTipsView.element.isConnected, true);
       });
 
       it("moves an already attached view to a restored pane", async () => {
         const backgroundTipsView = await activatePackage();
         const center = lumine.workspace.getCenter();
-        advanceClock(backgroundTipsView.startDelay + 1);
+        await conditionPromise(() => backgroundTipsView.started, "startup delay completes");
         const initialPane = center.getActivePane();
-        expect(backgroundTipsView.element.parentNode).toBe(initialPane.getElement());
+        assert.equal(backgroundTipsView.element.parentNode, initialPane.getElement());
 
         center.deserialize(center.serialize(), lumine.deserializers);
 
-        expect(center.getActivePane()).not.toBe(initialPane);
-        expect(backgroundTipsView.element.parentNode).toBe(center.getActivePane().getElement());
-        expect(backgroundTipsView.element.isConnected).toBe(true);
+        assert.notEqual(center.getActivePane(), initialPane);
+        assert.equal(backgroundTipsView.element.parentNode, center.getActivePane().getElement());
+        assert.equal(backgroundTipsView.element.isConnected, true);
       });
     });
 
     describe("when the pane is not empty", () => {
-      it("checks occupancy once without enumerating items or counting populated panes", async () => {
+      it("checks occupancy once without enumerating items or counting populated panes", async (t) => {
         const view = await activatePackage();
-        advanceClock(view.startDelay);
+        await conditionPromise(() => view.started, "startup delay completes");
         view.stop();
         const center = view.workspaceCenter;
-        const probe = spyOn(center, "hasPaneItems").and.callThrough();
-        const items = spyOn(center, "getPaneItems").and.callThrough();
-        const panes = spyOn(center, "getPanes").and.callThrough();
+        const probe = t.mock.method(center, "hasPaneItems");
+        const items = t.mock.method(center, "getPaneItems");
+        const panes = t.mock.method(center, "getPanes");
         view.updateVisibility();
-        expect(probe).toHaveBeenCalledTimes(1);
-        expect(items).not.toHaveBeenCalled();
-        expect(view.element.parentNode).toBe(center.getActivePane().getElement());
+        assert.equal(probe.mock.callCount(), 1);
+        assert.equal(items.mock.callCount(), 0);
+        assert.equal(view.element.parentNode, center.getActivePane().getElement());
 
         await lumine.workspace.open();
-        probe.calls.reset();
-        items.calls.reset();
-        panes.calls.reset();
+        probe.mock.resetCalls();
+        items.mock.resetCalls();
+        panes.mock.resetCalls();
         view.updateVisibility();
-        expect(probe).toHaveBeenCalledTimes(1);
-        expect(items).not.toHaveBeenCalled();
-        expect(panes).not.toHaveBeenCalled();
-        expect(view.element.parentNode).toBeNull();
+        assert.equal(probe.mock.callCount(), 1);
+        assert.equal(items.mock.callCount(), 0);
+        assert.equal(panes.mock.callCount(), 0);
+        assert.equal(view.element.parentNode, null);
       });
 
       it("does not attach the view", async () => {
         await lumine.workspace.open();
 
         const backgroundTipsView = await activatePackage();
-        advanceClock(backgroundTipsView.startDelay + 1);
-        expect(backgroundTipsView.element.parentNode).toBeFalsy();
+        await conditionPromise(() => backgroundTipsView.started, "startup delay completes");
+        assert.ok(!backgroundTipsView.element.parentNode);
       });
     });
 
     describe("when a second pane is created", () => {
+      beforeEach(useTipClock);
       it("removes the view and stops rotating tips", async () => {
         const backgroundTipsView = await activatePackage();
-        advanceClock(backgroundTipsView.startDelay + 1);
-        expect(backgroundTipsView.element.parentNode).toBeTruthy();
+        tick(backgroundTipsView.startDelay + 1);
+        assert.ok(backgroundTipsView.element.parentNode);
 
         lumine.workspace.getActivePane().splitRight();
-        expect(backgroundTipsView.element.parentNode).toBeNull();
-        expect(backgroundTipsView.interval).toBeNull();
-        advanceClock(backgroundTipsView.displayDuration + backgroundTipsView.fadeDuration);
-        expect(backgroundTipsView.element.parentNode).toBeNull();
+        assert.equal(backgroundTipsView.element.parentNode, null);
+        assert.equal(backgroundTipsView.interval, null);
+        tick(backgroundTipsView.displayDuration + backgroundTipsView.fadeDuration);
+        assert.equal(backgroundTipsView.element.parentNode, null);
       });
 
       it("does not attach the view when the pane is split during the startup delay", async () => {
         const backgroundTipsView = await activatePackage();
         lumine.workspace.getActivePane().splitRight();
 
-        advanceClock(backgroundTipsView.startDelay + 1);
-        expect(backgroundTipsView.element.parentNode).toBeNull();
+        tick(backgroundTipsView.startDelay + 1);
+        assert.equal(backgroundTipsView.element.parentNode, null);
       });
     });
   });
@@ -118,36 +128,40 @@ describe("BackgroundTips", () => {
   describe("when the package is activated when there are multiple panes", () => {
     beforeEach(() => {
       lumine.workspace.getActivePane().splitRight();
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(2);
+      assert.equal(lumine.workspace.getCenter().getPanes().length, 2);
     });
 
     it("does not attach the view even when all main panes are empty", async () => {
       const backgroundTipsView = await activatePackage();
-      advanceClock(backgroundTipsView.startDelay + 1);
-      expect(backgroundTipsView.element.parentNode).toBeNull();
+      await conditionPromise(() => backgroundTipsView.started, "startup delay completes");
+      assert.equal(backgroundTipsView.element.parentNode, null);
 
       for (const pane of lumine.workspace.getMainWindow().getEditorContainer().getPanes()) {
         pane.activate();
-        expect(backgroundTipsView.element.parentNode).toBeNull();
+        assert.equal(backgroundTipsView.element.parentNode, null);
       }
     });
 
     describe("when all but the last pane is destroyed", () => {
       it("attaches the view", async () => {
         const backgroundTipsView = await activatePackage();
-        lumine.workspace.getActivePane().destroy();
-        advanceClock(backgroundTipsView.startDelay + 1);
-        expect(backgroundTipsView.element.parentNode).toBeTruthy();
+        await lumine.workspace.getActivePane().destroy();
+        await conditionPromise(
+          () => backgroundTipsView.element.parentNode,
+          "view attached after pane removal",
+        );
+        assert.ok(backgroundTipsView.element.parentNode);
 
         lumine.workspace.getActivePane().splitRight();
-        expect(backgroundTipsView.element.parentNode).toBeNull();
+        assert.equal(backgroundTipsView.element.parentNode, null);
 
-        lumine.workspace.getActivePane().destroy();
-        expect(backgroundTipsView.element.parentNode).toBe(
+        await lumine.workspace.getActivePane().destroy();
+        assert.equal(
+          backgroundTipsView.element.parentNode,
           lumine.workspace.getMainWindow().getEditorContainer().getActivePane().getElement(),
         );
-        advanceClock(backgroundTipsView.fadeDuration);
-        expect(backgroundTipsView.message.textContent).toBeTruthy();
+        await conditionPromise(() => backgroundTipsView.message.textContent, "tip rendered");
+        assert.ok(backgroundTipsView.message.textContent);
       });
     });
   });
@@ -161,18 +175,18 @@ describe("BackgroundTips", () => {
       const backgroundTipsView = await activatePackage();
       const editor = await lumine.workspace.open();
       const extra = await lumine.workspace.detachPane(lumine.workspace.paneForItem(editor));
-      advanceClock(backgroundTipsView.startDelay + 1);
+      await conditionPromise(() => backgroundTipsView.started, "tip startup completes");
       const main = lumine.workspace.getMainWindow().getEditorContainer();
-      expect(main.getPaneItems()).toEqual([]);
-      expect(lumine.workspace.getCenter().getPaneItems()).toContain(editor);
-      expect(backgroundTipsView.element.parentNode).toBe(main.getActivePane().getElement());
-      expect(extra.getElement().querySelector("background-tips")).toBeNull();
+      assert.deepEqual(main.getPaneItems(), []);
+      assert.ok(lumine.workspace.getCenter().getPaneItems().includes(editor));
+      assert.equal(backgroundTipsView.element.parentNode, main.getActivePane().getElement());
+      assert.equal(extra.getElement().querySelector("background-tips"), null);
 
       await lumine.workspace.attachWindow(extra);
-      expect(backgroundTipsView.element.parentNode).toBeNull();
+      assert.equal(backgroundTipsView.element.parentNode, null);
       const pane = lumine.workspace.paneForItem(editor);
       await pane.destroyItem(editor);
-      expect(backgroundTipsView.element.parentNode).toBe(main.getActivePane().getElement());
+      assert.equal(backgroundTipsView.element.parentNode, main.getActivePane().getElement());
     });
 
     it("does not show tips over an empty active main pane while another main pane has an item", async () => {
@@ -182,39 +196,40 @@ describe("BackgroundTips", () => {
       const main = lumine.workspace.getMainWindow().getEditorContainer();
       const empty = main.getActivePane().splitRight();
       empty.activate();
-      expect(main.getActivePaneItem()).toBeUndefined();
+      assert.equal(main.getActivePaneItem(), undefined);
       const backgroundTipsView = await activatePackage();
-      advanceClock(backgroundTipsView.startDelay + 1);
-      expect(backgroundTipsView.element.parentNode).toBeNull();
+      await conditionPromise(() => backgroundTipsView.started, "tip startup completes");
+      assert.equal(backgroundTipsView.element.parentNode, null);
 
       await lumine.workspace.paneForItem(editor).destroyItem(editor);
-      expect(backgroundTipsView.element.parentNode).toBeNull();
+      assert.equal(backgroundTipsView.element.parentNode, null);
       const hiddenItem = lumine.workspace.buildTextEditor();
-      expect(populated).not.toBe(main.getActivePane());
+      assert.notEqual(populated, main.getActivePane());
       populated.addItem(hiddenItem);
-      expect(backgroundTipsView.element.parentNode).toBeNull();
+      assert.equal(backgroundTipsView.element.parentNode, null);
 
       await populated.destroyItem(hiddenItem);
-      expect(backgroundTipsView.element.parentNode).toBeNull();
+      assert.equal(backgroundTipsView.element.parentNode, null);
       await populated.destroy();
-      expect(backgroundTipsView.element.parentNode).toBe(main.getActivePane().getElement());
+      assert.equal(backgroundTipsView.element.parentNode, main.getActivePane().getElement());
     });
   });
 
   describe("when the view is attached", () => {
+    beforeEach(useTipClock);
     let backgroundTipsView;
 
     beforeEach(async () => {
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(1);
+      assert.equal(lumine.workspace.getCenter().getPanes().length, 1);
 
       backgroundTipsView = await activatePackage();
-      advanceClock(backgroundTipsView.startDelay);
-      advanceClock(backgroundTipsView.fadeDuration);
+      tick(backgroundTipsView.startDelay);
+      tick(backgroundTipsView.fadeDuration);
     });
 
     it("has text in the message", () => {
-      expect(backgroundTipsView.element.parentNode).toBeTruthy();
-      expect(backgroundTipsView.message.textContent).toBeTruthy();
+      assert.ok(backgroundTipsView.element.parentNode);
+      assert.ok(backgroundTipsView.message.textContent);
     });
 
     it("moves the workspace message below the pane midpoint with the logo", () => {
@@ -223,14 +238,14 @@ describe("BackgroundTips", () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const expectedOffset = Math.min(rem * 8, backgroundTipsView.element.offsetHeight * 0.18);
 
-      expect(transform.m42).toBeCloseTo(expectedOffset, 1);
+      assert.ok(Math.abs(transform.m42 - expectedOffset) < 0.05);
     });
 
     it("changes text in the message", async () => {
       const oldText = backgroundTipsView.message.textContent;
-      advanceClock(backgroundTipsView.displayDuration);
-      advanceClock(backgroundTipsView.fadeDuration);
-      expect(backgroundTipsView.message.textContent).not.toEqual(oldText);
+      tick(backgroundTipsView.displayDuration);
+      tick(backgroundTipsView.fadeDuration);
+      assert.notDeepEqual(backgroundTipsView.message.textContent, oldText);
     });
 
     describe("with a wrapped tip", () => {
@@ -243,7 +258,7 @@ describe("BackgroundTips", () => {
         const tip = backgroundTipsView.tips.find((candidate) => candidate.source === source);
         backgroundTipsView.index = backgroundTipsView.tips.indexOf(tip) - 1;
         backgroundTipsView.showNextTip();
-        advanceClock(backgroundTipsView.fadeDuration);
+        tick(backgroundTipsView.fadeDuration);
       };
 
       const positions = () => {
@@ -254,7 +269,7 @@ describe("BackgroundTips", () => {
           itemViews.getBoundingClientRect().top + parseFloat(logoStyle.top) + transform.m42;
         const message = backgroundTipsView.message.getBoundingClientRect();
 
-        expect(logoStyle.content).toBe('""');
+        assert.equal(logoStyle.content, '""');
         return {
           logoTop,
           logoBottom: logoTop + parseFloat(logoStyle.height),
@@ -264,10 +279,10 @@ describe("BackgroundTips", () => {
       };
 
       const expectStablePositions = (initial, current) => {
-        expect(current.logoTop).toBeCloseTo(initial.logoTop, 1);
-        expect(current.logoBottom).toBeCloseTo(initial.logoBottom, 1);
-        expect(current.messageTop).toBeCloseTo(initial.messageTop, 1);
-        expect(current.messageTop).toBeGreaterThan(current.logoBottom);
+        assert.ok(Math.abs(current.logoTop - initial.logoTop) < 0.05);
+        assert.ok(Math.abs(current.logoBottom - initial.logoBottom) < 0.05);
+        assert.ok(Math.abs(current.messageTop - initial.messageTop) < 0.05);
+        assert.ok(current.messageTop > current.logoBottom);
       };
 
       beforeEach(() => {
@@ -284,7 +299,7 @@ describe("BackgroundTips", () => {
         const styles = document.createElement("style");
         styles.textContent =
           "lumine-pane > .item-views:empty::after { transition: none !important; }";
-        jasmine.attachToDOM(styles);
+        globalThis.attachToDOM(styles);
       });
 
       afterEach(() => {
@@ -296,7 +311,7 @@ describe("BackgroundTips", () => {
       it("keeps the logo and first line in place as short tips change to long tips", () => {
         showTip("A short tip.");
         const initial = positions();
-        expect(initial.messageTop).toBeGreaterThan(initial.logoBottom);
+        assert.ok(initial.messageTop > initial.logoBottom);
 
         for (const source of [
           "With ide-r, the languageserver R package provides completions, documentation and project navigation without starting a notebook kernel.",
@@ -304,7 +319,7 @@ describe("BackgroundTips", () => {
         ]) {
           showTip(source);
           const current = positions();
-          expect(current.messageHeight).toBeGreaterThan(initial.messageHeight * 2);
+          assert.ok(current.messageHeight > initial.messageHeight * 2);
           expectStablePositions(initial, current);
         }
       });
@@ -316,11 +331,11 @@ describe("BackgroundTips", () => {
           "The IDE SOFiSTiK: Read Calculation Diagnostics command imports an existing calculation log for a saved, unchanged CADINP file. Editing the file clears those imported findings.",
         );
         const initial = positions();
-        expect(initial.messageTop).toBeGreaterThan(initial.logoBottom);
+        assert.ok(initial.messageTop > initial.logoBottom);
 
         paneElement.style.width = "420px";
         const current = positions();
-        expect(current.messageHeight).toBeGreaterThan(initial.messageHeight);
+        assert.ok(current.messageHeight > initial.messageHeight);
         expectStablePositions(initial, current);
       });
     });
@@ -354,9 +369,10 @@ describe("BackgroundTips", () => {
 
       const backgroundTipsView = await activatePackage();
 
-      expect(tipsFrom(backgroundTipsView, "early-tips").map((tip) => tip.source)).toEqual([
-        "Published first.",
-      ]);
+      assert.deepEqual(
+        tipsFrom(backgroundTipsView, "early-tips").map((tip) => tip.source),
+        ["Published first."],
+      );
     });
 
     it("collects a provider published after the package is activated", async () => {
@@ -364,9 +380,10 @@ describe("BackgroundTips", () => {
 
       provide("late-tips", ["Published later."]);
 
-      expect(tipsFrom(backgroundTipsView, "late-tips").map((tip) => tip.source)).toEqual([
-        "Published later.",
-      ]);
+      assert.deepEqual(
+        tipsFrom(backgroundTipsView, "late-tips").map((tip) => tip.source),
+        ["Published later."],
+      );
     });
 
     it("removes exactly that provider's tips when the service is disposed", async () => {
@@ -376,10 +393,11 @@ describe("BackgroundTips", () => {
 
       first.dispose();
 
-      expect(tipsFrom(backgroundTipsView, "first-tips")).toEqual([]);
-      expect(tipsFrom(backgroundTipsView, "second-tips").map((tip) => tip.source)).toEqual([
-        "Second.",
-      ]);
+      assert.deepEqual(tipsFrom(backgroundTipsView, "first-tips"), []);
+      assert.deepEqual(
+        tipsFrom(backgroundTipsView, "second-tips").map((tip) => tip.source),
+        ["Second."],
+      );
     });
 
     it("does not accumulate tips when a provider is published again", async () => {
@@ -389,23 +407,28 @@ describe("BackgroundTips", () => {
 
       provide("returning-tips", ["Only once."]);
 
-      expect(tipsFrom(backgroundTipsView, "returning-tips")).toHaveLength(1);
+      assert.equal(tipsFrom(backgroundTipsView, "returning-tips").length, 1);
     });
 
-    it("warns and ignores an invalid provider contribution", async () => {
+    it("warns and ignores an invalid provider contribution", async (t) => {
       const backgroundTipsView = await activatePackage();
-      spyOn(console, "warn");
+      t.mock.method(console, "warn", () => {});
 
       provide("broken-tips", [""]);
 
-      expect(tipsFrom(backgroundTipsView, "broken-tips")).toEqual([]);
-      expect(console.warn).toHaveBeenCalledWith(
-        "background-tips: ignored an invalid provider contribution",
+      assert.deepEqual(tipsFrom(backgroundTipsView, "broken-tips"), []);
+      assert.ok(
+        console.warn.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [
+            "background-tips: ignored an invalid provider contribution",
+          ]),
+        ),
       );
     });
   });
 
   describe("ignored packages", () => {
+    beforeEach(useTipClock);
     let backgroundTipsView, providerDisposable;
 
     beforeEach(async () => {
@@ -422,29 +445,37 @@ describe("BackgroundTips", () => {
     });
 
     it("declares an empty list by default", () => {
-      const setting = require("../package.json").configSchema.ignoredPackages;
-      expect(setting.type).toBe("array");
-      expect(setting.items).toEqual({ type: "string" });
-      expect(setting.default).toEqual([]);
+      const setting = require("../../package.json").configSchema.ignoredPackages;
+      assert.equal(setting.type, "array");
+      assert.deepEqual(setting.items, { type: "string" });
+      assert.deepEqual(setting.default, []);
     });
 
-    it("updates the rotation when package names are ignored or restored", () => {
-      advanceClock(backgroundTipsView.startDelay);
-      advanceClock(backgroundTipsView.fadeDuration);
+    it("updates the rotation when package names are ignored or restored", (t) => {
+      tick(backgroundTipsView.startDelay);
+      tick(backgroundTipsView.fadeDuration);
       const hiddenTip = backgroundTipsView.tips.find((tip) => tip.packageName === "ignored-tips");
       const hiddenIndex = backgroundTipsView.tips.indexOf(hiddenTip);
 
       lumine.config.set("background-tips.ignoredPackages", ["ignored-tips"]);
-      spyOn(backgroundTipsView, "renderTip").and.callThrough();
+      t.mock.method(backgroundTipsView, "renderTip");
       backgroundTipsView.index = hiddenIndex - 1;
       backgroundTipsView.showNextTip();
-      expect(backgroundTipsView.renderTip).not.toHaveBeenCalledWith(hiddenTip);
+      assert.ok(
+        !backgroundTipsView.renderTip.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [hiddenTip]),
+        ),
+      );
 
-      backgroundTipsView.renderTip.calls.reset();
+      backgroundTipsView.renderTip.mock.resetCalls();
       lumine.config.set("background-tips.ignoredPackages", []);
       backgroundTipsView.index = hiddenIndex - 1;
       backgroundTipsView.showNextTip();
-      expect(backgroundTipsView.renderTip).toHaveBeenCalledWith(hiddenTip);
+      assert.ok(
+        backgroundTipsView.renderTip.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [hiddenTip]),
+        ),
+      );
     });
   });
 
@@ -480,51 +511,56 @@ describe("BackgroundTips", () => {
     });
 
     it("shows a tip with no template tags as it is", () => {
-      expect(render("A plain tip.")).toBe("A plain tip.");
+      assert.equal(render("A plain tip."), "A plain tip.");
     });
 
     it("exposes the contributing package name", () => {
-      expect(render("A tip from {{ packageName }}.")).toBe("A tip from spec-tips.");
+      assert.equal(render("A tip from {{ packageName }}."), "A tip from spec-tips.");
     });
 
     it("renders the keystroke the command is bound to", () => {
-      expect(render("Do it with {{ 'spec-tips:bound' | keystroke }}")).toBe(
+      assert.equal(
+        render("Do it with {{ 'spec-tips:bound' | keystroke }}"),
         `Do it with ${boundKeystroke()}`,
       );
     });
 
     it("resolves a keystroke through the selector the filter is given", () => {
-      expect(render("Do it with {{ 'spec-tips:bound' | keystroke: 'lumine-workspace' }}")).toBe(
+      assert.equal(
+        render("Do it with {{ 'spec-tips:bound' | keystroke: 'lumine-workspace' }}"),
         `Do it with ${boundKeystroke()}`,
       );
-      expect(render("Do it with {{ 'spec-tips:bound' | keystroke: '.no-such-scope' }}")).toBeNull();
+      assert.equal(
+        render("Do it with {{ 'spec-tips:bound' | keystroke: '.no-such-scope' }}"),
+        null,
+      );
     });
 
     it("skips a tip whose required keystroke is unbound", () => {
-      expect(render("Do it with {{ 'spec-tips:unbound' | keystroke }}")).toBeNull();
+      assert.equal(render("Do it with {{ 'spec-tips:unbound' | keystroke }}"), null);
     });
 
     it("takes the guarded branch matching what the keymap binds", () => {
       const tip = (command) =>
         `{% if keys['${command}'] %}bound with {{ '${command}' | keystroke }}` +
         `{% else %}no keybinding{% endif %}`;
-      expect(render(tip("spec-tips:bound"))).toBe(`bound with ${boundKeystroke()}`);
-      expect(render(tip("spec-tips:unbound"))).toBe("no keybinding");
+      assert.equal(render(tip("spec-tips:bound")), `bound with ${boundKeystroke()}`);
+      assert.equal(render(tip("spec-tips:unbound")), "no keybinding");
     });
 
     it("exposes the platform the editor runs on", () => {
-      expect(render(`{% if platform == '${process.platform}' %}here{% endif %}`)).toBe("here");
+      assert.equal(render(`{% if platform == '${process.platform}' %}here{% endif %}`), "here");
     });
 
     it("skips a tip that renders to nothing", () => {
-      expect(render("{% if platform == 'not-a-platform' %}never{% endif %}")).toBeNull();
+      assert.equal(render("{% if platform == 'not-a-platform' %}never{% endif %}"), null);
     });
 
-    it("drops a tip that does not parse", () => {
-      spyOn(console, "warn");
+    it("drops a tip that does not parse", (t) => {
+      t.mock.method(console, "warn", () => {});
       const tip = addTip("{% nosuchtag %}");
-      expect(backgroundTipsView.renderTip(tip)).toBeNull();
-      expect(console.warn).toHaveBeenCalled();
+      assert.equal(backgroundTipsView.renderTip(tip), null);
+      assert.ok(console.warn.mock.callCount() > 0);
     });
   });
 });
